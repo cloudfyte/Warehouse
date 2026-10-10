@@ -1,0 +1,44 @@
+# Barcodes whose tags were printed with the OLD bar widths
+#
+# The 0.2mm narrow bar landed on 1.6 printer dots at 203dpi, so every bar was
+# rounded separately and the width ratios a scanner decodes from came out wrong.
+# Fixed to 0.25mm (exactly 2 dots) and deployed 2026-10-07 ~12:00 UTC; the 28
+# stored images below were redrawn then, but the physical labels already
+# attached to garments still carry the old geometry.
+#
+# Cutoff used: created_at < 2026-10-07 12:10 UTC.
+# Source: production warehouse DB, exported 2026-10-10.
+#
+# Use: scan one tag of each barcode with the scanner. Mark pass/fail. Only the
+# failures need new labels — the ratio error depends on which Code 128
+# characters a number contains, so some of these decode fine.
+#
+kind,barcode,name,created_at
+product,2428413,V NECK KURTA,2026-08-17 19:54
+product,6220488,PINTEX KURTA DAMAN,2026-08-19 06:07
+product,8920482,PINTEX KURTA DAMAN,2026-08-20 01:21
+product,9423624,LINING KURTA,2026-08-20 17:45
+product,0337788,KIDS OPEN JACKET,2026-08-22 21:16
+product,4420486,PINTEX KURTA DAMAN,2026-08-22 21:21
+product,395235,WATER KURTA,2026-08-22 21:48
+product,5837803,,2026-08-26 07:16
+product,1258781,SHERWANI,2026-08-30 12:27
+product,2637780,KIDS OPEN JACKET,2026-08-30 14:18
+product,6331502,,2026-08-30 14:28
+product,9834654,,2026-09-04 11:47
+product,604203,,2026-09-16 17:03
+product,594202,,2026-09-16 17:03
+product,05105003,,2026-10-02 05:35
+product,78105005,,2026-10-02 05:35
+product,2946660,,2026-10-02 05:35
+product,6846669,,2026-10-02 05:35
+product,4946661,,2026-10-02 05:35
+product,012104,,2026-10-02 05:35
+product,6310508,,2026-10-02 05:35
+product,3833607,KIDS WORK JODHPURI,2026-10-02 05:35
+product,1263003,,2026-10-02 05:35
+product,7941989,,2026-10-02 05:35
+product,759455,,2026-10-02 05:35
+product,41105009,,2026-10-02 05:35
+product,6220486,KIDS OFFER,2026-10-02 05:35
+set,4237802,Sherwani set 30-38,2026-09-10 14:18
