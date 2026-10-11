@@ -1001,68 +1001,6 @@ def pull_stores(*, user, _transport=None):
     return RetailStore.objects.filter(channel=channel)
 
 
-def pull_catalogue(*, user, _transport=None, limit=2000):
-    """
-    Match our finished products to the shop's catalogue by barcode.
-
-    Their variants carry a barcode of their own, and ours are unique — so where
-    the two agree there is nothing to decide and the link is made. Anything
-    left over is reported, not guessed: a wrong link sends the right garment
-    against the wrong product, and nobody finds out until the stock is counted.
-
-    Returns (linked, unmatched) — what it settled, and what still needs a person.
-    """
-    require_role(user, *_MANAGE)
-    channel = _require_channel()
-    post = _transport or _post
-
-    data = post(channel, _LIST_PRODUCTS, {"hms": channel.subsite_id, "limit": limit})
-    products = data.get("listProducts") or []
-
-    # Their barcode -> what to link to. A barcode they have used twice is
-    # ambiguous and therefore useless for matching, so it is dropped.
-    by_barcode = {}
-    duplicates = set()
-    for product in products:
-        for variant in (product.get("variants") or []):
-            code = (variant.get("barcode") or "").strip()
-            if not code:
-                continue
-            if code in by_barcode:
-                duplicates.add(code)
-                continue
-            by_barcode[code] = (int(product["id"]), int(variant["id"]))
-    for code in duplicates:
-        by_barcode.pop(code, None)
-
-    from warehouse.permissions import accessible_warehouses
-
-    ours = (FinishedProduct.objects
-            .filter(warehouse__in=accessible_warehouses(user), retail_link__isnull=True)
-            .select_related("item_type"))
-
-    linked, unmatched = [], []
-    with transaction.atomic():
-        for product in ours:
-            # A reprice retires a code without killing it, so an older tag that
-            # is still on their shelf is just as good a match as the current one.
-            match = next(
-                (by_barcode[c] for c in [product.barcode, *product.past_codes()]
-                 if c in by_barcode),
-                None,
-            )
-            if not match:
-                unmatched.append(product)
-                continue
-            product_id, variant_id = match
-            RetailProductLink.objects.create(
-                finished_product=product, product_id=product_id,
-                variant_id=variant_id, linked_by=user,
-            )
-            linked.append(product)
-    return linked, unmatched
-
-
 def browse_catalogue(*, user, search="", _transport=None, limit=200):
     """The shop's catalogue as a list to pick from, for the ones that need a person."""
     require_role(user, *_MANAGE)

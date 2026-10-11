@@ -105,9 +105,9 @@ class Query(graphene.ObjectType):
     stock_movements = graphene.List(
         StockMovementType, limit=graphene.Int(),
         product_id=graphene.ID(), days=graphene.Int())
+    unlinked_finished_products = graphene.List(FinishedProductType)
     retail_returns = graphene.List(RetailReturnType, limit=graphene.Int())
     retail_reconciliation = graphene.List(ReconciliationRowType, store_id=graphene.ID(required=True))
-    unlinked_finished_products = graphene.List(FinishedProductType)
 
     # Parcel inspection
 
@@ -370,6 +370,9 @@ class Query(graphene.ObjectType):
         return selectors.get_retail_dispatches(info.context.user, status=status, limit=limit)
 
     @login_required
+    def resolve_unlinked_finished_products(self, info):
+        return selectors.get_unlinked_finished_products(info.context.user)
+
     def resolve_retail_returns(self, info, limit=100):
         return selectors.get_retail_returns(info.context.user, limit=limit)
 
@@ -380,9 +383,6 @@ class Query(graphene.ObjectType):
         return reconcile(user=info.context.user, store_id=store_id)
 
     @login_required
-    def resolve_unlinked_finished_products(self, info):
-        return selectors.get_unlinked_finished_products(info.context.user)
-
     @login_required
     def resolve_quotations(self, info, limit=100):
         return selectors.get_quotations(info.context.user, limit=limit)

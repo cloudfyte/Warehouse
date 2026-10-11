@@ -19,7 +19,7 @@ from .expense import CreateExpense, UpdateExpense, DeleteExpense
 from .retail import (
     AddRetailStore, CancelRetailDispatch, ConfigureRetailChannel,
     CreateRetailDispatch, LinkRetailProduct, PackRetailDispatch,
-    CreateRetailReturn, PullRetailCatalogue, PullRetailStores,
+    CreateRetailReturn, PullRetailStores,
     CreateShopCategory, SetShopListing,
     ResolveRetailSubsite, ScanIntoRetailDispatch, SendRetailDispatch,
     UnlinkRetailProduct,
@@ -119,7 +119,6 @@ class Mutation(graphene.ObjectType):
     create_shop_category = CreateShopCategory.Field()
     set_shop_listing = SetShopListing.Field()
     pull_retail_stores = PullRetailStores.Field()
-    pull_retail_catalogue = PullRetailCatalogue.Field()
     link_retail_product = LinkRetailProduct.Field()
     unlink_retail_product = UnlinkRetailProduct.Field()
     create_retail_dispatch = CreateRetailDispatch.Field()

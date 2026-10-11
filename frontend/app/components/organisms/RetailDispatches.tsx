@@ -250,22 +250,6 @@ export default function RetailDispatches({
     if (found) showToast(`${found} store${found === 1 ? "" : "s"} found at the shop.`, "success");
   }
 
-  /** Match by barcode. Whatever it cannot settle stays in the unlinked list. */
-  async function pullCatalogue() {
-    const res = await run(() => onMutate(
-      `mutation P{pullRetailCatalogue{linked unmatched{id sku}}}`, {},
-    ));
-    const out = res?.pullRetailCatalogue;
-    if (out) {
-      showToast(
-        out.linked
-          ? `${out.linked} matched by barcode. ${out.unmatched.length} still need a person.`
-          : `Nothing matched by barcode. ${out.unmatched.length} need linking by hand.`,
-        out.linked ? "success" : "error",
-      );
-    }
-  }
-
   /** What we sent, against what the shop says it has. */
   async function loadRecon(storeId: string) {
     if (!storeId) return;
@@ -378,20 +362,13 @@ export default function RetailDispatches({
           borderRadius: 10, border: "1px solid var(--line)", padding: "12px 14px", marginBottom: 16,
         }}>
           <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>
-            {unlinked.length} product{unlinked.length === 1 ? "" : "s"} not on the shop&apos;s list yet
+            {unlinked.length} product{unlinked.length === 1 ? "" : "s"} the shop has not got yet
           </div>
           <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 10, lineHeight: 1.55 }}>
-            They are added to it the first time one is sent, under the barcode already printed on
-            the tag — so the same code scans here and at their counter. Match by barcode first if
-            somebody has already added them over there by hand, and nothing is created twice.
+            Nothing to do — sending one adds it to their list under the barcode already printed on
+            the tag, so the same code scans here and at their counter. If the shop already holds
+            one under a code of its own, link it by hand here and nothing is created twice.
           </div>
-          {canManage && (
-            <div style={{ marginBottom: 10 }}>
-              <Button variant="primary" onClick={pullCatalogue} disabled={busy}>
-                <RefreshCw size={13} /> Match by barcode
-              </Button>
-            </div>
-          )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             {unlinked.slice(0, 12).map(p => (
               <button key={p.id} type="button" disabled={!canManage}
@@ -838,9 +815,9 @@ export default function RetailDispatches({
           width={520} onClose={() => setLinking(null)}
           footer={<Button variant="secondary" onClick={() => setLinking(null)}>Cancel</Button>}>
           <div style={{ fontSize: 13, color: "var(--muted)", lineHeight: 1.6, marginBottom: 12 }}>
-            Only for what <strong>Match by barcode</strong> could not settle — the shop has no barcode
-            on it, or used the same one twice. Pick the thing their till sells: where a product has
-            sizes or colours over there, each one is listed separately.
+            Only for a garment the shop already holds under a code of its own — sending settles
+            every other case by itself. Pick the thing their till sells: where a product has sizes
+            or colours over there, each one is listed separately.
           </div>
           <Input placeholder="Search their list…" value={catalogueSearch} autoFocus
             onChange={e => { setCatalogueSearch(e.target.value); }}

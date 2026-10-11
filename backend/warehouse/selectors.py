@@ -990,8 +990,12 @@ def get_retail_dispatches(user, status=None, limit=100):
 
 
 def get_unlinked_finished_products(user):
-    """Products that cannot be sent to the shop yet, because nobody has said
-    which product over there they are."""
+    """Garments the shop has not got yet.
+
+    Not a blocker: sending one creates it over there under the barcode on its
+    tag. This is where you link one by hand in the one case the barcode cannot
+    settle — the shop already holds it under a code of its own.
+    """
     from warehouse.models import FinishedProduct
     from warehouse.permissions import accessible_warehouses
 

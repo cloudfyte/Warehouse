@@ -456,65 +456,6 @@ class TheShopsOwnListsAreFetched(RetailFixture):
         self.assertFalse(studio.active)
         self.assertEqual(studio.name, "Studio")
 
-    def test_barcodes_that_agree_are_linked_without_a_decision(self):
-        from warehouse.services.retail import pull_catalogue
-
-        product = self._product(link=False)
-
-        linked, unmatched = pull_catalogue(user=self.admin, _transport=lambda c, q, v: {
-            "listProducts": [{
-                "id": 5, "name": "Sherwani", "isActive": True, "hasVariants": True,
-                "variants": [{"id": 9, "barcode": product.barcode, "isActive": True}],
-            }]})
-
-        self.assertEqual([p.id for p in linked], [product.id])
-        self.assertEqual(unmatched, [])
-        link = RetailProductLink.objects.get(finished_product=product)
-        self.assertEqual((link.product_id, link.variant_id), (5, 9))
-
-    def test_a_barcode_they_reused_is_too_ambiguous_to_match_on(self):
-        """A wrong link sends the right garment against the wrong product, and
-        nobody finds out until the stock is counted."""
-        from warehouse.services.retail import pull_catalogue
-
-        product = self._product(link=False)
-
-        linked, unmatched = pull_catalogue(user=self.admin, _transport=lambda c, q, v: {
-            "listProducts": [
-                {"id": 5, "name": "A", "variants": [{"id": 9, "barcode": product.barcode}]},
-                {"id": 6, "name": "B", "variants": [{"id": 10, "barcode": product.barcode}]},
-            ]})
-
-        self.assertEqual(linked, [])
-        self.assertEqual([p.id for p in unmatched], [product.id])
-
-    def test_an_old_tag_still_on_their_shelf_matches(self):
-        from warehouse.services.retail import pull_catalogue
-
-        product = self._product(quantity=5, link=False)
-        old_code = product.barcode
-        update_finished_product(user=self.admin, id=product.id, cost_price=777)
-        product.refresh_from_db()
-
-        linked, _ = pull_catalogue(user=self.admin, _transport=lambda c, q, v: {
-            "listProducts": [{"id": 5, "name": "S",
-                              "variants": [{"id": 9, "barcode": old_code}]}]})
-
-        self.assertEqual([p.id for p in linked], [product.id])
-
-    def test_an_already_linked_product_is_left_alone(self):
-        from warehouse.services.retail import pull_catalogue
-
-        product = self._product()  # linked to 101/202 in the fixture
-
-        linked, unmatched = pull_catalogue(user=self.admin, _transport=lambda c, q, v: {
-            "listProducts": [{"id": 5, "name": "S",
-                              "variants": [{"id": 9, "barcode": product.barcode}]}]})
-
-        self.assertEqual(linked, [])
-        self.assertEqual(unmatched, [])
-        self.assertEqual(RetailProductLink.objects.get(finished_product=product).product_id, 101)
-
 
 class TheSubsiteIsLookedUpNotTyped(RetailFixture):
     """The handle is stable; the number is not. The same shop is a different id

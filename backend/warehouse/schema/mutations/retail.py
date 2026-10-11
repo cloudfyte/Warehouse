@@ -3,7 +3,7 @@ from graphql_jwt.decorators import login_required
 
 from warehouse.services.retail import (
     add_store, cancel_dispatch, configure_channel, create_dispatch, link_product,
-    create_return, pack_dispatch, pull_catalogue, pull_stores, resolve_subsite,
+    create_return, pack_dispatch, pull_stores, resolve_subsite,
     scan_into_dispatch, send_dispatch, unlink_product,
     create_shop_category, set_shop_listing,
 )
@@ -155,17 +155,6 @@ class PullRetailStores(graphene.Mutation):
     @login_required
     def mutate(self, info):
         return PullRetailStores(stores=list(pull_stores(user=info.context.user)))
-
-
-class PullRetailCatalogue(graphene.Mutation):
-    """Match our products to the shop's by barcode. What it cannot settle it reports."""
-    linked = graphene.Int()
-    unmatched = graphene.List("warehouse.schema.types.FinishedProductType")
-
-    @login_required
-    def mutate(self, info):
-        linked, unmatched = pull_catalogue(user=info.context.user)
-        return PullRetailCatalogue(linked=len(linked), unmatched=unmatched)
 
 
 class ResolveRetailSubsite(graphene.Mutation):
