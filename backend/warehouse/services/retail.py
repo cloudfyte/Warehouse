@@ -104,13 +104,44 @@ def add_store(*, user, building_id, name):
 
 # ── the catalogue mapping ─────────────────────────────────────────────────────
 
-def link_product(*, user, finished_product_id, product_id, variant_id=None):
-    """Say which product over there this product is. Never inferred."""
+def link_product(*, user, finished_product_id, product_id, variant_id=None,
+                 _transport=None):
+    """Say which product over there this product is. Never inferred.
+
+    The shop built this garment first, under a code of its own, so the tag in
+    our hand and the tag in theirs say different things. Saying they are the
+    same thing is only half the job: unless the shop also learns our code, a
+    tag printed here still scans to nothing at their till. So our barcode is
+    stamped on their row as well — alongside theirs, never over it, because
+    their printed tags have to keep working too.
+    """
     require_role(user, *_MANAGE)
-    _require_channel()
+    channel = _require_channel()
+    post = _transport or _post
     product = get_scoped(user, FinishedProduct, finished_product_id)
     if int(product_id) <= 0:
         raise GraphQLError("The retail product id must be a positive number.")
+
+    # Only a keyed channel can stamp. Without one this is the old behaviour:
+    # the pairing is recorded and the shop never learns our code.
+    if getattr(channel, "api_key", ""):
+        for code in [product.barcode, *product.past_codes()]:
+            if not code:
+                continue
+            try:
+                answer = post(channel, _CLAIM_BARCODE, {
+                    "p": int(product_id), "b": code,
+                    "v": int(variant_id) if variant_id else None})
+            except Exception as exc:  # noqa: BLE001
+                raise GraphQLError(
+                    f"Could not tell the shop about {code}: {exc}") from exc
+            said = (answer or {}).get("warehouseClaimBarcode") or {}
+            if not said.get("success"):
+                # Their refusal is the useful half: the code names something
+                # else over there, and linking anyway would send this garment
+                # against whichever row the till happened to find first.
+                raise GraphQLError(said.get("message")
+                                   or f"The shop would not take {code}.")
 
     link, _ = RetailProductLink.objects.update_or_create(
         finished_product=product,
@@ -458,6 +489,13 @@ _THROUGH_THE_DOOR = (
 )
 
 
+_CLAIM_BARCODE = (
+    "mutation C($p:Int!,$b:String!,$v:Int){"
+    "warehouseClaimBarcode(productId:$p,barcode:$b,variantId:$v)"
+    "{success message}}"
+)
+
+
 class DoorNotThere(Exception):
     """This shop's API has no godown door — it has not been deployed yet."""
 
@@ -523,6 +561,12 @@ def _send_through_the_door(dispatch, channel, post, user):
             if size:
                 entry["variantOption"] = "Size"
                 entry["variantValue"] = size
+            # Every code this garment has ever worn. We re-mint on a price
+            # change and the tag printed under the old number is already on
+            # the garment, so the shop has to know all of them name one thing.
+            retired = garment.past_codes()
+            if retired:
+                entry["aliases"] = list(retired)
             if garment.gst_percentage is not None:
                 entry["gstPercentage"] = float(garment.gst_percentage)
             groups[key] = {"entry": entry, "members": [item],
@@ -536,10 +580,12 @@ def _send_through_the_door(dispatch, channel, post, user):
         # number somebody reconciles against and finds wrong.
         group["spent"] += float(item.unit_cost or 0) * quantity
         entry["cost"] = round(group["spent"] / entry["quantity"], 2)
-        if garment.barcode != entry["barcode"]:
-            aliases = entry.setdefault("aliases", [])
-            if garment.barcode not in aliases:
-                aliases.append(garment.barcode)
+        aliases = entry.setdefault("aliases", [])
+        for code in [garment.barcode, *garment.past_codes()]:
+            if code and code != entry["barcode"] and code not in aliases:
+                aliases.append(code)
+        if not aliases:
+            entry.pop("aliases")
         group["members"].append(item)
 
     try:

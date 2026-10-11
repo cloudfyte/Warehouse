@@ -1371,3 +1371,170 @@ class OneListingWithSizesToChoose(RetailFixture):
 
         self.assertEqual(len(items), 2)
         self.assertEqual([i["quantity"] for i in items], [2, 2])
+
+
+class EveryCodeAGarmentHasWornGoesWithIt(RetailFixture):
+    """We re-mint a barcode on a price change and the tag printed under the old
+    number is already on the garment. The shop has to know they name one thing,
+    because those tags cannot be reprinted."""
+
+    def setUp(self):
+        super().setUp()
+        from warehouse.services.retail import configure_channel
+
+        self.channel = configure_channel(
+            user=self.admin, subsite_id=7, subsite_name="sriweddings",
+            api_url="https://shop.example/graphql/", api_key="whk_door")
+
+    def _retire(self, product, *old):
+        product.previous_barcodes = ",".join(old)
+        product.save(update_fields=["previous_barcodes"])
+
+    def _send(self, product, quantity=2):
+        product.shop_category_id = 61
+        product.shop_category_name = "KURTAS"
+        product.save(update_fields=["shop_category_id", "shop_category_name"])
+        dispatch = self._dispatch(product, quantity=quantity)
+        self._scan(dispatch, product, quantity)
+        dispatch = pack_dispatch(user=self.admin, id=dispatch.id)
+
+        seen = {}
+
+        def transport(channel, query, variables):
+            seen["items"] = variables["i"]
+            return {"warehouseReceiveConsignment": {
+                "success": True, "message": "", "alreadyDone": False,
+                "receiptId": 1,
+                "lines": [{"barcode": i["barcode"], "productId": 900,
+                           "variantId": 310, "created": True,
+                           "quantityAdded": i["quantity"],
+                           "stockNow": i["quantity"]}
+                          for i in variables["i"]]}}
+
+        send_dispatch(user=self.admin, id=dispatch.id, _transport=transport)
+        return seen["items"]
+
+    def test_retired_codes_travel_as_aliases(self):
+        product = self._product(link=False)
+        self._retire(product, "9990001", "9990002")
+
+        items = self._send(product)
+
+        self.assertEqual(items[0]["barcode"], product.barcode)
+        self.assertEqual(items[0]["aliases"], ["9990001", "9990002"])
+
+    def test_a_garment_that_never_changed_price_sends_no_aliases(self):
+        items = self._send(self._product(link=False))
+
+        self.assertNotIn("aliases", items[0])
+
+    def test_a_folded_row_brings_its_retired_codes_too(self):
+        """Merging two rows must not quietly drop the second one's history."""
+        from warehouse.models import ClothColor
+
+        colour = ClothColor.objects.create(name="Cream")
+        first = create_finished_products(
+            user=self.admin, item_type_id=self.item_type.id,
+            warehouse_id=self.warehouse.id, quantity=10, cost_price=500,
+            sale_price=1000, size="40", cloth_color_id=colour.id)
+        second = create_finished_products(
+            user=self.admin, item_type_id=self.item_type.id,
+            warehouse_id=self.warehouse.id, quantity=10, cost_price=500,
+            sale_price=1000, size="40", cloth_color_id=colour.id)
+        self._retire(second, "8880001")
+        for p in (first, second):
+            p.shop_category_id = 61
+            p.save(update_fields=["shop_category_id"])
+
+        dispatch = create_dispatch(
+            user=self.admin, store_id=self.store.id, warehouse_id=self.warehouse.id,
+            lines=[{"finished_product_id": p.id, "quantity": 1} for p in (first, second)])
+        for p in (first, second):
+            scan_into_dispatch(user=self.admin, id=dispatch.id, barcode=p.barcode)
+        dispatch = pack_dispatch(user=self.admin, id=dispatch.id)
+
+        seen = {}
+
+        def transport(channel, query, variables):
+            seen["items"] = variables["i"]
+            return {"warehouseReceiveConsignment": {
+                "success": True, "message": "", "alreadyDone": False, "receiptId": 1,
+                "lines": [{"barcode": i["barcode"], "productId": 900, "variantId": 310,
+                           "created": True, "quantityAdded": i["quantity"],
+                           "stockNow": i["quantity"]} for i in variables["i"]]}}
+
+        send_dispatch(user=self.admin, id=dispatch.id, _transport=transport)
+
+        self.assertEqual(len(seen["items"]), 1, "one size of one colour is one line")
+        self.assertIn(second.barcode, seen["items"][0]["aliases"])
+        self.assertIn("8880001", seen["items"][0]["aliases"])
+
+
+class LinkingTellsTheShopOurCode(RetailFixture):
+    """Saying two things are the same is half the job. Unless the shop learns
+    our code, a tag printed here still scans to nothing at their till."""
+
+    def setUp(self):
+        super().setUp()
+        from warehouse.services.retail import configure_channel
+
+        self.channel = configure_channel(
+            user=self.admin, subsite_id=7, subsite_name="sriweddings",
+            api_url="https://shop.example/graphql/", api_key="whk_door")
+
+    def _shop(self, success=True, message=""):
+        seen = {"claims": []}
+
+        def transport(channel, query, variables):
+            self.assertIn("warehouseClaimBarcode", query)
+            seen["claims"].append(variables)
+            return {"warehouseClaimBarcode": {"success": success, "message": message}}
+
+        return transport, seen
+
+    def test_our_barcode_is_stamped_on_their_product(self):
+        product = self._product(link=False)
+        transport, seen = self._shop()
+
+        link_product(user=self.admin, finished_product_id=product.id,
+                     product_id=1022, variant_id=None, _transport=transport)
+
+        self.assertEqual(seen["claims"][0]["p"], 1022)
+        self.assertEqual(seen["claims"][0]["b"], product.barcode)
+        self.assertEqual(RetailProductLink.objects.get(
+            finished_product=product).product_id, 1022)
+
+    def test_retired_codes_are_stamped_as_well(self):
+        product = self._product(link=False)
+        product.previous_barcodes = "7770001"
+        product.save(update_fields=["previous_barcodes"])
+        transport, seen = self._shop()
+
+        link_product(user=self.admin, finished_product_id=product.id,
+                     product_id=1022, _transport=transport)
+
+        self.assertEqual([c["b"] for c in seen["claims"]],
+                         [product.barcode, "7770001"])
+
+    def test_the_variant_is_named_when_there_is_one(self):
+        product = self._product(link=False)
+        transport, seen = self._shop()
+
+        link_product(user=self.admin, finished_product_id=product.id,
+                     product_id=1022, variant_id=310, _transport=transport)
+
+        self.assertEqual(seen["claims"][0]["v"], 310)
+
+    def test_a_refusal_stops_the_link_rather_than_making_a_broken_one(self):
+        """Their refusal means the code names something else over there."""
+        product = self._product(link=False)
+        transport, _ = self._shop(
+            success=False, message="7918906 already names something else here.")
+
+        with self.assertRaises(GraphQLError) as refused:
+            link_product(user=self.admin, finished_product_id=product.id,
+                         product_id=1022, _transport=transport)
+
+        self.assertIn("already names something else", str(refused.exception))
+        self.assertFalse(RetailProductLink.objects.filter(
+            finished_product=product).exists())
