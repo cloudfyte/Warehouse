@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Truck, ScanLine, Package, Send, X, AlertTriangle, Link2, RefreshCw, Scale, Undo2, Tag } from "lucide-react";
+import { Truck, ScanLine, Package, Send, X, AlertTriangle, Link2, RefreshCw, Scale, Undo2, Tag, ChevronRight } from "lucide-react";
 import type { FinishedProduct, ShopCategory, WarehouseLocation } from "@/app/types";
 import { formatMoney, productName } from "@/app/lib/formatters";
 import { friendlyError } from "@/app/lib/errors";
@@ -106,6 +106,7 @@ export default function RetailDispatches({
   // so a copy kept here would go stale and file garments under nothing.
   const [shopCats, setShopCats] = useState<ShopCategory[] | null>(null);
   const [filing, setFiling] = useState<{ product: FinishedProduct; draft: ShopListingDraft } | null>(null);
+  const [showUnlinked, setShowUnlinked] = useState(false);
   const [catalogue, setCatalogue] = useState<CatalogueEntry[] | null>(null);
   const [catalogueSearch, setCatalogueSearch] = useState("");
   const [catalogueBusy, setCatalogueBusy] = useState(false);
@@ -357,36 +358,56 @@ export default function RetailDispatches({
         </div>
       )}
 
+      {/* Closed by default. Sending settles these by itself, so the list is a
+          reference, not a task — and leaving it open made the rare job of
+          linking one by hand look like the main one. */}
       {unlinked.length > 0 && (
         <div style={{
-          borderRadius: 10, border: "1px solid var(--line)", padding: "12px 14px", marginBottom: 16,
+          borderRadius: 10, border: "1px solid var(--line)", padding: "10px 14px", marginBottom: 16,
         }}>
-          <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>
-            {unlinked.length} product{unlinked.length === 1 ? "" : "s"} the shop has not got yet
-          </div>
-          <div style={{ fontSize: 13, color: "var(--muted)", marginBottom: 10, lineHeight: 1.55 }}>
-            Nothing to do — sending one adds it to their list under the barcode already printed on
-            the tag, so the same code scans here and at their counter. If the shop already holds
-            one under a code of its own, link it by hand here and nothing is created twice.
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {unlinked.slice(0, 12).map(p => (
-              <button key={p.id} type="button" disabled={!canManage}
-                onClick={() => openLink(p)}
-                style={{
-                  display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 10px",
-                  borderRadius: 7, border: "1px solid var(--line)", background: "transparent",
-                  color: "var(--ink)", fontSize: 12, cursor: canManage ? "pointer" : "default",
-                }}>
-                <Link2 size={12} /> {productName(p)}{p.size ? ` · ${p.size}` : ""}
-              </button>
-            ))}
-            {unlinked.length > 12 && (
-              <span style={{ fontSize: 12, color: "var(--muted)", alignSelf: "center" }}>
-                +{unlinked.length - 12} more
-              </span>
-            )}
-          </div>
+          <button type="button" onClick={() => setShowUnlinked(v => !v)}
+            style={{
+              display: "flex", alignItems: "center", gap: 8, width: "100%", padding: 0,
+              border: "none", background: "transparent", color: "var(--ink)",
+              fontSize: 13, cursor: "pointer", textAlign: "left",
+            }}>
+            <ChevronRight size={14}
+              style={{
+                color: "var(--muted)", flexShrink: 0,
+                transform: showUnlinked ? "rotate(90deg)" : "none",
+                transition: "transform .15s",
+              }} />
+            <span>
+              <strong>{unlinked.length}</strong> not on the shop&apos;s list yet
+              <span style={{ color: "var(--muted)" }}> — they are created when you send them.</span>
+            </span>
+          </button>
+          {showUnlinked && (
+            <div style={{ marginTop: 10 }}>
+              <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 8, lineHeight: 1.55 }}>
+                Only open this if the shop already holds one under a code of its own — pick it
+                here and the two become one thing, instead of a second row over there.
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {unlinked.slice(0, 12).map(p => (
+                  <button key={p.id} type="button" disabled={!canManage}
+                    onClick={() => openLink(p)}
+                    style={{
+                      display: "inline-flex", alignItems: "center", gap: 6, padding: "5px 10px",
+                      borderRadius: 7, border: "1px solid var(--line)", background: "transparent",
+                      color: "var(--ink)", fontSize: 12, cursor: canManage ? "pointer" : "default",
+                    }}>
+                    <Link2 size={12} /> {productName(p)}{p.size ? ` · ${p.size}` : ""}
+                  </button>
+                ))}
+                {unlinked.length > 12 && (
+                  <span style={{ fontSize: 12, color: "var(--muted)", alignSelf: "center" }}>
+                    +{unlinked.length - 12} more
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
