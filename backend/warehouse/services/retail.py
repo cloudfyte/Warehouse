@@ -454,7 +454,7 @@ _THROUGH_THE_DOOR = (
     "mutation W($b:Int!,$c:String!,$i:[WarehouseIntakeItem!]!,$n:String){"
     "warehouseReceiveConsignment(buildingId:$b,consignment:$c,items:$i,notes:$n)"
     "{success message alreadyDone receiptId "
-    "lines{barcode productId created quantityAdded stockNow}}}"
+    "lines{barcode productId variantId created quantityAdded stockNow}}}"
 )
 
 
@@ -485,33 +485,68 @@ def _send_through_the_door(dispatch, channel, post, user):
     place to fail halfway with the carton already packed. The door takes the
     barcode as the identity and settles create-or-top-up on their side, where
     it belongs.
+
+    The consignment is grouped on the way out: rows that are the same size of
+    the same colour of the same garment go over as one line, because that is one
+    thing on the shop's shelf. We mint a barcode per stock row, so those rows
+    carry different numbers and the tags are already on the garments — the extra
+    numbers ride along as aliases so every tag reaches the one count. Nothing
+    here changes a barcode; grouping happens in the message, not in our records.
     """
-    items = []
+    groups = {}
     for item in dispatch.items.select_related(
             "finished_product__item_type", "finished_product__cloth_color"):
         garment = item.finished_product
-        entry = {
-            "barcode": garment.barcode,
-            "name": _shop_name(garment),
-            "quantity": item.packed_quantity or item.quantity,
-            "price": float(garment.sale_price or 0),
-            "cost": float(item.unit_cost or 0),
-            # Everything the shop's product page wants, so a garment arrives as
-            # a listing somebody can browse to rather than a bare row.
-            "categoryId": garment.shop_category_id,
-            "description": garment.shop_description or "",
-            "hsnCode": garment.hsn_code or "",
-            "salesChannels": SHOP_CHANNELS[garment.shop_channel],
-        }
-        if garment.gst_percentage is not None:
-            entry["gstPercentage"] = float(garment.gst_percentage)
-        items.append(entry)
+        size = (garment.size or "").strip()
+        listing = _shop_listing_name(garment)
+        # Without a size there is no variant to group into, and merging two
+        # sizeless garments that happen to share a name would add their counts
+        # together wrongly. Those stay one line each, as they are today.
+        key = (listing.strip().lower(), size) if size else ("", garment.barcode)
+        quantity = item.packed_quantity or item.quantity
+
+        group = groups.get(key)
+        if group is None:
+            entry = {
+                "barcode": garment.barcode,
+                "name": listing,
+                "quantity": quantity,
+                "price": float(garment.sale_price or 0),
+                "cost": float(item.unit_cost or 0),
+                # Everything the shop's product page wants, so a garment arrives
+                # as a listing somebody can browse to rather than a bare row.
+                "categoryId": garment.shop_category_id,
+                "description": garment.shop_description or "",
+                "hsnCode": garment.hsn_code or "",
+                "salesChannels": SHOP_CHANNELS[garment.shop_channel],
+            }
+            if size:
+                entry["variantOption"] = "Size"
+                entry["variantValue"] = size
+            if garment.gst_percentage is not None:
+                entry["gstPercentage"] = float(garment.gst_percentage)
+            groups[key] = {"entry": entry, "members": [item],
+                           "spent": entry["cost"] * quantity}
+            continue
+
+        entry = group["entry"]
+        entry["quantity"] += quantity
+        # Rows merge, so the cost on their goods-in row has to be what the
+        # merged quantity actually cost — the first row's price would be a
+        # number somebody reconciles against and finds wrong.
+        group["spent"] += float(item.unit_cost or 0) * quantity
+        entry["cost"] = round(group["spent"] / entry["quantity"], 2)
+        if garment.barcode != entry["barcode"]:
+            aliases = entry.setdefault("aliases", [])
+            if garment.barcode not in aliases:
+                aliases.append(garment.barcode)
+        group["members"].append(item)
 
     try:
         result = post(channel, _THROUGH_THE_DOOR, {
             "b": dispatch.store.building_id,
             "c": dispatch.dispatch_number,
-            "i": items,
+            "i": [g["entry"] for g in groups.values()],
             "n": f"Godown — {dispatch.from_warehouse.name}",
         })
     except Exception as exc:  # noqa: BLE001
@@ -523,17 +558,21 @@ def _send_through_the_door(dispatch, channel, post, user):
         raise RuntimeError(said.get("message") or "The shop did not take the consignment.")
 
     # Their ids come back with the garments, so the link is made from what
-    # actually happened rather than from a lookup that might disagree.
+    # actually happened rather than from a lookup that might disagree. A line
+    # answers for the whole group, so every row that was folded into it links to
+    # the same listing and the same size.
     by_barcode = {ln.get("barcode"): ln for ln in (said.get("lines") or [])}
-    for item in dispatch.items.select_related("finished_product"):
-        line = by_barcode.get(item.finished_product.barcode)
+    for group in groups.values():
+        line = by_barcode.get(group["entry"]["barcode"])
         if not line or not line.get("productId"):
             continue
-        RetailProductLink.objects.update_or_create(
-            finished_product=item.finished_product,
-            defaults={"product_id": int(line["productId"]),
-                      "variant_id": None, "linked_by": user},
-        )
+        for item in group["members"]:
+            RetailProductLink.objects.update_or_create(
+                finished_product=item.finished_product,
+                defaults={"product_id": int(line["productId"]),
+                          "variant_id": int(line["variantId"]) if line.get("variantId") else None,
+                          "linked_by": user},
+            )
     return said.get("receiptId")
 
 
@@ -849,6 +888,22 @@ def _shop_name(product):
         (product.name or "").strip() or product.item_type.name,
         product.cloth_color.name if product.cloth_color_id else "",
         product.size or "",
+    ]
+    return " · ".join(p for p in parts if p)
+
+
+def _shop_listing_name(product):
+    """The listing a garment belongs to — the style and its colour.
+
+    The size is deliberately left out: it is what a customer picks on the
+    listing, so one listing with sizes beats one listing per size. Colour stays
+    in the name rather than becoming a second thing to pick, because the shop
+    hangs its photographs off the product and not the variant, so two colours
+    sharing a listing would share one photograph.
+    """
+    parts = [
+        (product.name or "").strip() or product.item_type.name,
+        product.cloth_color.name if product.cloth_color_id else "",
     ]
     return " · ".join(p for p in parts if p)
 

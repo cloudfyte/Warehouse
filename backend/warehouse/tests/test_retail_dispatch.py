@@ -12,8 +12,8 @@ from django.test import TestCase
 from graphql import GraphQLError
 
 from warehouse.models import (
-    EmployeeProfile, FinishedProduct, ItemType, RetailChannel, RetailDispatch,
-    RetailProductLink, RetailStore, WarehouseLocation,
+    ClothColor, EmployeeProfile, FinishedProduct, ItemType, RetailChannel,
+    RetailDispatch, RetailProductLink, RetailStore, WarehouseLocation,
 )
 from warehouse.services.production import create_finished_products, update_finished_product
 from warehouse.services.retail import (
@@ -1293,3 +1293,140 @@ class FilingAGarmentForTheShop(RetailFixture):
         with self.assertRaises(GraphQLError):
             set_shop_listing(user=self.admin, finished_product_id=product.id,
                              channel="dine_in")
+
+
+class OneListingWithSizesToChoose(RetailFixture):
+    """Rows that are one thing on the shop's shelf go over as one line.
+
+    We mint a barcode per stock row and again on every price change, so the same
+    size of the same colour can hold several numbers — and those numbers are
+    already printed on tags hanging off the garments. Grouping happens in the
+    message only: nothing here renumbers anything.
+    """
+
+    def setUp(self):
+        super().setUp()
+        from warehouse.services.retail import configure_channel
+
+        self.channel = configure_channel(
+            user=self.admin, subsite_id=7, subsite_name="sriweddings",
+            api_url="https://shop.example/graphql/", api_key="whk_door")
+        self.cream = ClothColor.objects.create(name="Cream white")
+        self.maroon = ClothColor.objects.create(name="Maroon")
+
+    def _garment(self, size, colour=None, quantity=4, price=3000):
+        product = create_finished_products(
+            user=self.admin, item_type_id=self.item_type.id,
+            warehouse_id=self.warehouse.id, quantity=quantity,
+            cost_price=price / 2, sale_price=price, size=size,
+            cloth_color_id=(colour or self.cream).id,
+        )
+        product.shop_category_id = 61
+        product.shop_category_name = "KURTAS"
+        product.save(update_fields=["shop_category_id", "shop_category_name"])
+        return product
+
+    def _send(self, *garments, each=2):
+        dispatch = create_dispatch(
+            user=self.admin, store_id=self.store.id, warehouse_id=self.warehouse.id,
+            lines=[{"finished_product_id": g.id, "quantity": each} for g in garments],
+        )
+        for garment in garments:
+            for _ in range(each):
+                scan_into_dispatch(user=self.admin, id=dispatch.id,
+                                   barcode=garment.barcode)
+        dispatch = pack_dispatch(user=self.admin, id=dispatch.id)
+
+        seen = {}
+
+        def transport(channel, query, variables):
+            seen["items"] = variables["i"]
+            return {"warehouseReceiveConsignment": {
+                "success": True, "message": "", "alreadyDone": False,
+                "receiptId": 7,
+                "lines": [{"barcode": i["barcode"], "productId": 900,
+                           "variantId": 310 + n, "created": True,
+                           "quantityAdded": i["quantity"], "stockNow": i["quantity"]}
+                          for n, i in enumerate(variables["i"])]}}
+
+        send_dispatch(user=self.admin, id=dispatch.id, _transport=transport)
+        return seen["items"]
+
+    def test_the_size_goes_over_as_the_thing_to_pick(self):
+        items = self._send(self._garment("40"))
+
+        self.assertEqual(items[0]["variantOption"], "Size")
+        self.assertEqual(items[0]["variantValue"], "40")
+
+    def test_the_colour_stays_in_the_listing_name_and_the_size_does_not(self):
+        items = self._send(self._garment("40"))
+
+        self.assertEqual(items[0]["name"], "Sherwani · Cream white")
+
+    def test_two_sizes_are_two_lines_on_one_listing(self):
+        items = self._send(self._garment("40"), self._garment("42"))
+
+        self.assertEqual(len(items), 2)
+        self.assertEqual({i["name"] for i in items}, {"Sherwani · Cream white"})
+        self.assertEqual(sorted(i["variantValue"] for i in items), ["40", "42"])
+
+    def test_two_rows_of_one_size_go_as_one_line_with_the_counts_added(self):
+        first, second = self._garment("40"), self._garment("40")
+        items = self._send(first, second, each=2)
+
+        self.assertEqual(len(items), 1, "one size of one colour is one line")
+        self.assertEqual(items[0]["quantity"], 4)
+        self.assertEqual(items[0]["barcode"], first.barcode)
+        self.assertEqual(items[0]["aliases"], [second.barcode])
+
+    def test_a_merged_line_carries_what_the_merged_quantity_cost(self):
+        """Their goods-in row gets reconciled, so the cost cannot be the first
+        row's price when two rows at different prices went over as one."""
+        cheap = self._garment("40", price=2000)      # cost_price 1000
+        dear = self._garment("40", price=4000)       # cost_price 2000
+        items = self._send(cheap, dear, each=2)
+
+        self.assertEqual(items[0]["quantity"], 4)
+        self.assertEqual(items[0]["cost"], 1500.0)
+
+    def test_grouping_never_renumbers_a_garment(self):
+        """The tags are already on the clothes. Nothing may change a barcode."""
+        first, second = self._garment("40"), self._garment("40")
+        before = (first.barcode, second.barcode)
+
+        self._send(first, second)
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertEqual((first.barcode, second.barcode), before)
+
+    def test_every_row_folded_into_a_line_links_to_that_same_variant(self):
+        first, second = self._garment("40"), self._garment("40")
+
+        self._send(first, second)
+
+        links = RetailProductLink.objects.filter(
+            finished_product__in=[first, second]).order_by("finished_product_id")
+        self.assertEqual([(l.product_id, l.variant_id) for l in links],
+                         [(900, 310), (900, 310)])
+
+    def test_different_colours_are_different_listings(self):
+        items = self._send(self._garment("40"),
+                           self._garment("40", colour=self.maroon))
+
+        self.assertEqual(len(items), 2)
+        self.assertEqual({i["name"] for i in items},
+                         {"Sherwani · Cream white", "Sherwani · Maroon"})
+
+    def test_a_garment_with_no_size_is_sent_as_its_own_line(self):
+        items = self._send(self._garment(""))
+
+        self.assertNotIn("variantValue", items[0])
+        self.assertNotIn("aliases", items[0])
+
+    def test_two_sizeless_garments_are_never_added_together(self):
+        """No size means no variant to group into — merging would mis-count."""
+        items = self._send(self._garment(""), self._garment(""))
+
+        self.assertEqual(len(items), 2)
+        self.assertEqual([i["quantity"] for i in items], [2, 2])
