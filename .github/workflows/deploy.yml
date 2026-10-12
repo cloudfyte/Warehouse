@@ -32,18 +32,62 @@ jobs:
             cd /root/ware-house
 
             COMPOSE="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+            LAST_DEPLOY_FILE="/root/ware-house/.last_deployed_commit"
+
+            # ── WhatsApp notify (optional — only fires if DEPLOY_NOTIFY_PHONE is set) ──
+            _wa_notify() {
+              local msg="$1"
+              local token phone_id to
+              token=$(grep -m1 '^WHATSAPP_TOKEN='             ./backend/.env 2>/dev/null | cut -d= -f2- | tr -d "\"'" || true)
+              phone_id=$(grep -m1 '^WHATSAPP_PHONE_NUMBER_ID=' ./backend/.env 2>/dev/null | cut -d= -f2- | tr -d "\"'" || true)
+              to=$(grep -m1 '^DEPLOY_NOTIFY_PHONE='           ./backend/.env 2>/dev/null | cut -d= -f2- | tr -d "\"'" || true)
+              [ -z "$token" ] || [ -z "$phone_id" ] || [ -z "$to" ] && return 0
+              curl -s --max-time 5 -X POST \
+                "https://graph.facebook.com/v18.0/${phone_id}/messages" \
+                -H "Authorization: Bearer ${token}" \
+                -H "Content-Type: application/json" \
+                -d "{\"messaging_product\":\"whatsapp\",\"to\":\"${to}\",\"type\":\"text\",\"text\":{\"body\":\"${msg}\"}}" \
+                -o /dev/null || true
+            }
 
             echo "=== Pull latest code ==="
             git fetch origin
             git reset --hard origin/main
             git log --oneline -1
 
+            echo "=== Change detection ==="
+            PREV=$(cat "$LAST_DEPLOY_FILE" 2>/dev/null || echo "")
+            FRONTEND_CHANGED=true
+            BACKEND_CHANGED=true
+            if [ -n "$PREV" ] && git cat-file -e "${PREV}^{commit}" 2>/dev/null; then
+              CHANGED=$(git diff --name-only "$PREV" HEAD 2>/dev/null || echo "all")
+              echo "$CHANGED" | grep -q "^frontend/" && FRONTEND_CHANGED=true || FRONTEND_CHANGED=false
+              echo "$CHANGED" | grep -q "^backend/"  && BACKEND_CHANGED=true  || BACKEND_CHANGED=false
+              if echo "$CHANGED" | grep -qE "^(docker-compose|nginx/|deploy\.sh)"; then
+                FRONTEND_CHANGED=true; BACKEND_CHANGED=true
+              fi
+              echo "Changes since last deploy: frontend=${FRONTEND_CHANGED} backend=${BACKEND_CHANGED}"
+            else
+              echo "No prior deploy record — building everything"
+            fi
+
+            echo "=== Tag frontend image for rollback ==="
+            docker tag ware-house-warehouse_frontend:latest ware-house-warehouse_frontend:rollback 2>/dev/null || true
+
             echo "=== Build images ==="
             # Deliberately not --no-cache. Docker already invalidates the cached
             # layers when the copied source changes, so a full rebuild bought
             # nothing while costing build minutes against the timeout below and
             # leaving tens of GB of orphaned build cache behind.
-            $COMPOSE build
+            if $FRONTEND_CHANGED && $BACKEND_CHANGED; then
+              $COMPOSE build
+            elif $FRONTEND_CHANGED; then
+              $COMPOSE build warehouse_frontend
+            elif $BACKEND_CHANGED; then
+              $COMPOSE build warehouse_backend
+            else
+              echo "No service files changed — skipping build"
+            fi
 
             echo "=== Recreate containers ==="
             # Deliberately NOT `docker rm -f` first. That returns as soon as the
@@ -64,6 +108,7 @@ jobs:
               if [ "$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null || echo missing)" != running ]; then
                 echo "FAILED: $name is not running"
                 docker ps -a --filter name=warehouse
+                _wa_notify "🚨 Warehouse deploy FAILED at $(date '+%H:%M'): $name did not start."
                 exit 1
               fi
             done
@@ -91,9 +136,12 @@ jobs:
               sleep 4
             done
             if [ "$ok" != 1 ]; then
-              echo "FAILED: frontend or GraphQL did not come up"
+              echo "FAILED: frontend or GraphQL did not come up — rolling back frontend"
+              docker tag ware-house-warehouse_frontend:rollback ware-house-warehouse_frontend:latest 2>/dev/null || true
+              $COMPOSE up -d --no-deps warehouse_frontend
               docker logs --tail 60 warehouse_backend  || true
               docker logs --tail 60 warehouse_frontend || true
+              _wa_notify "🚨 Warehouse deploy FAILED health check at $(date '+%H:%M') — rolled back."
               exit 1
             fi
             echo "frontend and GraphQL are responding"
@@ -108,3 +156,5 @@ jobs:
             docker image prune -f --filter label=com.docker.compose.project=ware-house
 
             echo "=== Deploy complete at $(date -u) ==="
+            git rev-parse HEAD > "$LAST_DEPLOY_FILE"
+            _wa_notify "✅ Warehouse deploy complete at $(date '+%H:%M')."
