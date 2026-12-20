@@ -308,8 +308,8 @@ export default function Stitching({ jobs, assignments, karigars, warehouses, isA
           </div>
 
           {([
-            ["Cut pieces going out", "issue"],
-            ["Garments coming back", "return"],
+            [`Cloth / cut pieces leaving → ${transit.karigar?.city || transit.karigar?.name || "stitching unit"}`, "issue"],
+            [`Finished garments returning → ${transit.returnWarehouse?.name || (transit.cuttingAssignment?.rawClothBatch?.warehouse?.name) || "warehouse"}`, "return"],
           ] as const).map(([title, key]) => (
             <div key={key} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "12px 14px", marginBottom: 12 }}>
               <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.4, marginBottom: 10 }}>
@@ -717,6 +717,42 @@ export default function Stitching({ jobs, assignments, karigars, warehouses, isA
                     </button>
                   )}
                 </div>
+
+                {/* Journey strip — FROM → KARIGAR CITY → TO. Only when locations are known. */}
+                {(() => {
+                  const from = j.isOutside && j.supplierName
+                    ? j.supplierName
+                    : j.cuttingAssignment?.rawClothBatch?.warehouse?.name;
+                  const karigarCity = j.karigar?.city;
+                  const karigarName = j.karigar?.name;
+                  const to = j.returnWarehouse?.name;
+                  if (!from && !karigarCity && !to) return null;
+                  const atUnit = ["RECEIVED","PROCESSING","QC_CHECK","READY","REJECTED"].includes(j.status);
+                  const done2 = j.status === "MOVED";
+                  const dot = (active: boolean, finished: boolean) => ({
+                    display: "inline-block", width: 7, height: 7, borderRadius: "50%", marginRight: 5,
+                    background: finished ? "#2e7d32" : active ? "var(--primary)" : "var(--line)",
+                    flexShrink: 0,
+                  } as React.CSSProperties);
+                  const node = (label: string, active: boolean, finished: boolean) => (
+                    <span style={{ display: "flex", alignItems: "center", fontSize: 11.5,
+                      fontWeight: active ? 700 : 400,
+                      color: active ? "var(--ink)" : finished ? "#2e7d32" : "var(--muted)" }}>
+                      <span style={dot(active, finished)} />
+                      {label}
+                    </span>
+                  );
+                  const arrow = <span style={{ fontSize: 11, color: "var(--muted)", margin: "0 6px" }}>→</span>;
+                  return (
+                    <div style={{ gridColumn: "1 / -1", borderTop: "1px solid var(--line)",
+                      marginTop: 6, paddingTop: 8,
+                      display: "flex", alignItems: "center", flexWrap: "wrap", gap: 2 }}>
+                      {from && <>{node(from, !atUnit && !done2, done2)}{arrow}</>}
+                      {(karigarName || karigarCity) && <>{node(`${karigarName ?? ""}${karigarCity ? ` · ${karigarCity}` : ""}`, atUnit, done2)}{arrow}</>}
+                      {node(to ?? (j.cuttingAssignment?.rawClothBatch?.warehouse?.name ?? "warehouse"), done2, done2)}
+                    </div>
+                  );
+                })()}
               </div>
             );
           })}
