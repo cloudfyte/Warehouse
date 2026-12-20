@@ -11,15 +11,16 @@ export interface SidebarSection { label: string; tabs: Tab[] }
  * were still offered there, and new ones could not be granted at all. Both the
  * sidebar and the permission editor read this.
  */
+// Sections follow the garment lifecycle: Buy → Make → Sell
 export const SIDEBAR_SECTIONS: SidebarSection[] = [
-  { label: "Overview", tabs: ["dashboard", "analytics"] },
-  { label: "Purchasing", tabs: ["suppliers", "purchase_orders", "purchase_bills"] },
-  { label: "Inventory", tabs: ["raw_cloth", "readymade_stock", "stock_adjustments", "stock_transfers", "reorder_points"] },
-  { label: "Production", tabs: ["cutting", "stitching", "karigars", "customer_bills", "finished_products", "product_sets"] },
-  { label: "Sales", tabs: ["buyers", "quotations", "sales_orders", "credit", "returns"] },
-  { label: "Finance", tabs: ["expenses", "reports", "ledger"] },
-  { label: "Admin", tabs: ["item_types", "employees", "warehouses", "roles"] },
-  { label: "System", tabs: ["notifications", "audit_log", "settings"] },
+  { label: "Overview",    tabs: ["dashboard", "analytics"] },
+  { label: "Buy",         tabs: ["suppliers", "purchase_orders", "purchase_bills", "raw_cloth", "readymade_stock"] },
+  { label: "Make",        tabs: ["cutting", "stitching", "karigars", "finished_products", "product_sets", "customer_bills"] },
+  { label: "Sell",        tabs: ["buyers", "quotations", "sales_orders", "credit", "returns"] },
+  { label: "Stock",       tabs: ["stock_adjustments", "stock_transfers", "reorder_points"] },
+  { label: "Finance",     tabs: ["expenses", "reports", "ledger"] },
+  { label: "Admin",       tabs: ["item_types", "employees", "warehouses", "roles", "audit_log", "settings"] },
+  { label: "System",      tabs: ["notifications"] },
 ];
 
 /** Tabs a custom role can be given, in sidebar order. Roles and Settings are

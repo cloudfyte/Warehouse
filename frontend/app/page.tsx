@@ -8,12 +8,13 @@ import ConnectionError from "@/app/components/organisms/ConnectionError";
 import { applyBrandColors, applyDarkMode } from "@/app/lib/theme";
 import { TAB_TITLES } from "@/app/lib/constants";
 import {
-  LayoutDashboard, Truck, UserCheck, ShoppingCart, Package, Boxes,
+  LayoutDashboard, Truck, UserCheck, Package, Boxes,
   Scissors, Shirt, Tag, Receipt, Landmark, RefreshCcw,
   Users, Warehouse, Bell, Settings2, ChevronLeft, ChevronRight,
   Sun, Moon, LogOut, BarChart2, Menu, X, User, ClipboardList,
   ArrowLeftRight, AlertCircle, FileText, TrendingUp, BookOpen, List, ShieldCheck, Store,
   WifiOff, CalendarClock, Layers,
+  FileClock, Wallet, SlidersHorizontal, Hammer, FilePenLine, ClipboardCheck,
 } from "lucide-react";
 
 import Login from "@/app/components/organisms/Login";
@@ -92,38 +93,38 @@ function getVisibleTabs(role: string, customRole?: CustomRole | null): Tab[] {
 }
 
 const TAB_ICONS: Record<Tab, React.ReactNode> = {
-  dashboard: <LayoutDashboard size={16} />,
-  analytics: <BarChart2 size={16} />,
-  suppliers: <Truck size={16} />,
-  buyers: <UserCheck size={16} />,
-  purchase_orders: <ShoppingCart size={16} />,
-  purchase_bills: <ShoppingCart size={16} />,
-  raw_cloth: <Package size={16} />,
-  readymade_stock: <Boxes size={16} />,
-  cutting: <Scissors size={16} />,
-  stitching: <Shirt size={16} />,
-  finished_products: <Tag size={16} />,
-  sales_orders: <Receipt size={16} />,
-  credit: <Landmark size={16} />,
-  returns: <RefreshCcw size={16} />,
-  expenses: <Receipt size={16} />,
-  product_sets: <Layers size={16} />,
-  stock_adjustments: <Package size={16} />,
-  stock_transfers: <ArrowLeftRight size={16} />,
-  karigars: <Scissors size={16} />,
-  customer_bills: <FileText size={16} />,
-  reorder_points: <AlertCircle size={16} />,
-  quotations: <FileText size={16} />,
-  reports: <TrendingUp size={16} />,
-  ledger: <BookOpen size={16} />,
-  item_types: <List size={16} />,
-  employees: <Users size={16} />,
-  warehouses: <Warehouse size={16} />,
-  roles: <ShieldCheck size={16} />,
-  notifications: <Bell size={16} />,
-  audit_log: <ClipboardList size={16} />,
-  settings: <Settings2 size={16} />,
-  profile: <User size={16} />,
+  dashboard:        <LayoutDashboard size={16} />,
+  analytics:        <BarChart2 size={16} />,
+  suppliers:        <Truck size={16} />,
+  buyers:           <UserCheck size={16} />,
+  purchase_orders:  <ClipboardCheck size={16} />,   // order placed with supplier
+  purchase_bills:   <Receipt size={16} />,           // invoice received
+  raw_cloth:        <Package size={16} />,           // cloth in stock
+  readymade_stock:  <Boxes size={16} />,             // ready garments in stock
+  cutting:          <Scissors size={16} />,
+  stitching:        <Shirt size={16} />,
+  karigars:         <Hammer size={16} />,            // craftspeople / outside units
+  customer_bills:   <FileClock size={16} />,         // customer order / job
+  finished_products:<Tag size={16} />,
+  product_sets:     <Layers size={16} />,
+  sales_orders:     <Store size={16} />,             // outbound sales
+  quotations:       <FilePenLine size={16} />,       // quote before order
+  credit:           <Landmark size={16} />,
+  returns:          <RefreshCcw size={16} />,
+  expenses:         <Wallet size={16} />,            // money going out
+  reports:          <TrendingUp size={16} />,
+  ledger:           <BookOpen size={16} />,
+  stock_adjustments:<SlidersHorizontal size={16} />, // manual corrections
+  stock_transfers:  <ArrowLeftRight size={16} />,
+  reorder_points:   <AlertCircle size={16} />,
+  item_types:       <List size={16} />,
+  employees:        <Users size={16} />,
+  warehouses:       <Warehouse size={16} />,
+  roles:            <ShieldCheck size={16} />,
+  notifications:    <Bell size={16} />,
+  audit_log:        <ClipboardList size={16} />,
+  settings:         <Settings2 size={16} />,
+  profile:          <User size={16} />,
 };
 
 

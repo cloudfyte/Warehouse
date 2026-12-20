@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useEffect, memo } from "react";
-import { X, Truck, Receipt, Package, Scissors, Shirt, Tag, ShoppingCart, Landmark, AlertTriangle, AlertOctagon } from "lucide-react";
+import { X, Truck, Receipt, Package, Scissors, Shirt, Tag, Store, Landmark, AlertTriangle, AlertOctagon } from "lucide-react";
 import type { CustomRole, DashboardStats, Employee, Tab } from "@/app/types";
 import { formatMoney } from "@/app/lib/formatters";
 import StatCard from "@/app/components/molecules/StatCard";
@@ -49,7 +49,7 @@ const FLOW_STEPS: { tab: Tab; icon: React.ReactNode; label: string; getValue: (s
   { tab: "cutting",          icon: <Scissors size={18} />,    label: "Cutting",      getValue: s => `${s.cuttingInProgress ?? 0} active`,     getAlert: s => (s.cuttingInProgress ?? 0) > 0 },
   { tab: "stitching",        icon: <Shirt size={18} />,       label: "Stitching",    getValue: s => `${s.stitchingInProgress ?? 0} active`,   getAlert: s => (s.stitchingInProgress ?? 0) > 0 },
   { tab: "finished_products",icon: <Tag size={18} />,         label: "Finished",     getValue: s => `${s.totalFinishedPieces ?? 0} pcs` },
-  { tab: "sales_orders",     icon: <ShoppingCart size={18} />,label: "Sales",        getValue: s => `${s.activeSalesOrders ?? 0} orders`,     getAlert: s => (s.activeSalesOrders ?? 0) > 0 },
+  { tab: "sales_orders",     icon: <Store size={18} />,       label: "Sales",        getValue: s => `${s.activeSalesOrders ?? 0} orders`,     getAlert: s => (s.activeSalesOrders ?? 0) > 0 },
   { tab: "credit",           icon: <Landmark size={18} />,    label: "Payments",     getValue: s => formatMoney(s.creditOutstanding ?? 0),    getAlert: s => (s.creditOutstanding ?? 0) > 0 },
 ];
 
